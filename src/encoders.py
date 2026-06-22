@@ -95,7 +95,17 @@ class TimmViTEncoder(Encoder):
                  ckpt_path: str | None = None, img_size: int = 224, patch: int = 16):
         import timm  # local import: only needed for real runs
         self.name = name
-        self.model = timm.create_model(arch, pretrained=False, num_classes=0).eval()
+        # Load timm's PRETRAINED weights unless we're overriding with a local
+        # checkpoint (e.g. I-JEPA). pretrained=False would give random weights.
+        pretrained = ckpt_path is None
+        try:
+            # img_size kwarg lets models with a non-224 default (e.g. DINOv2=518)
+            # interpolate positional embeddings to our resolution.
+            self.model = timm.create_model(arch, pretrained=pretrained,
+                                           num_classes=0, img_size=img_size).eval()
+        except TypeError:
+            self.model = timm.create_model(arch, pretrained=pretrained,
+                                           num_classes=0).eval()
         if ckpt_path:
             self._load_ijepa(ckpt_path)
         for p in self.model.parameters():
