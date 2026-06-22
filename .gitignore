@@ -1,0 +1,18 @@
+# data & weights (large, downloadable)
+data/
+*.zip
+*.pth
+*.pth.tar
+checkpoints/
+
+# results & cached features
+results/
+*.csv
+*.pt
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/

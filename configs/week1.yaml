@@ -1,0 +1,57 @@
+# Week-1 LPM diagnostic configuration.
+seed: 0
+device: null            # null -> auto (cuda if available else cpu)
+
+data:
+  image_dir: data/ADEChallengeData2016/images/validation   # point at ADE20K val
+  num_images: 150       # CPU-bounded; ~30k patches before subsampling
+  img_size: 224
+
+lpm:
+  window: 1             # 3x3 local neighborhood
+  max_patches: 20000    # subsample bank for tractable ridge solve
+  ridge_alpha: 0.01
+  split: 0.5
+  run_infonce: false    # set true once the ridge screen looks sane (slower)
+  nce_steps: 600
+  nce_batch: 256
+
+panel:
+  # H1 test runs only on LEARNED encoders. random_vit is a smoke-test control.
+  # CPU-feasible panel: comparable-size (~ViT-B) encoders with a known dense-quality
+  # spread (supervised < MAE/DINO < DINOv2), so size is controlled for.
+  exclude: [random_vit]
+  encoders:
+    - {kind: random, name: random_vit, dim: 384, patch: 16}
+    - {kind: hub,  name: dinov2_vits14}
+    - {kind: hub,  name: dinov2_vitb14}
+    - {kind: timm, name: dino_vitb16,  arch: "vit_base_patch16_224.dino",                       patch: 16}
+    - {kind: timm, name: mae_vitb16,   arch: "vit_base_patch16_224.mae",                        patch: 16}
+    - {kind: timm, name: sup_vitb16,   arch: "vit_base_patch16_224.augreg2_in21k_ft_in1k",      patch: 16}
+    # Optional heavy add (slow on CPU): I-JEPA ViT-H/14 from official checkpoint.
+    # - {kind: timm, name: ijepa_vith14, arch: vit_huge_patch14_224, patch: 14,
+    #    ckpt_path: checkpoints/IN1K-vit.h.14-300e.pth.tar}
+
+seg_probe:
+  ade20k_root: data/ADEChallengeData2016   # null/missing -> synthetic smoke run
+  img_size: 224
+  eval_size: 112        # mask/eval resolution; < img_size to cut CPU cost ~4x
+  num_train: 600        # CPU-bounded; frozen features cached, head trains fast
+  num_val: 200
+  epochs: 30
+  lr: 0.003
+  batch: 16
+
+analysis:
+  lpm_metric: lpm_ridge
+  n_boot: 2000
+  # Manual anchors override the seg-probe CSV. Leave empty to use results/miou.csv.
+  # Reproduce 2-3 yourself; cite the rest.
+  miou: {}
+  #   dinov2_vits14: 44.3
+  #   ijepa_vith14:  38.4
+
+output:
+  lpm_csv: results/lpm.csv
+  miou_csv: results/miou.csv
+  h1_txt: results/h1.txt
