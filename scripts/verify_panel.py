@@ -1,27 +1,36 @@
-"""Validate + pre-download a panel's encoders: load each, check patch-token shape."""
+"""Validate + pre-download every encoder in a config's panel.
+
+Loads each encoder and checks the patch-token count matches its grid. Catches
+bad tags / arch mismatches (e.g. SAM ViT) BEFORE a multi-hour run wastes time.
+
+Usage: python scripts/verify_panel.py [config.yaml]   (default: week1_wide.yaml)
+"""
 import sys
 
 import torch
+import yaml
 
 sys.path.insert(0, ".")
 from src.encoders import build_encoder  # noqa: E402
 
-PANEL = [
-    ("dinov2_reg_vitb14", "vit_base_patch14_reg4_dinov2.lvd142m", 14),
-    ("dinov3_vitb16", "vit_base_patch16_dinov3.lvd1689m", 16),
-    ("dino_vits16", "vit_small_patch16_224.dino", 16),
-    ("beit_vitb16", "beit_base_patch16_224.in22k_ft_in22k", 16),
-    ("eva02_vitb14", "eva02_base_patch14_224.mim_in22k", 14),
-    ("clip_vitb16", "vit_base_patch16_clip_224.laion2b_ft_in1k", 16),
-]
+cfg_path = sys.argv[1] if len(sys.argv) > 1 else "configs/week1_wide.yaml"
+cfg = yaml.safe_load(open(cfg_path))
+img_size = cfg["data"]["img_size"]
+x = torch.randn(3, img_size, img_size)
 
-x = torch.randn(3, 224, 224)
-for name, arch, p in PANEL:
+ok, bad = 0, 0
+for spec in cfg["panel"]["encoders"]:
+    name = spec["name"]
     try:
-        e = build_encoder({"kind": "timm", "name": name, "arch": arch, "patch": p}, img_size=224)
+        e = build_encoder(spec, img_size=img_size)
         z = e.patch_tokens(x)
-        ok = z.shape[0] == e.grid_hw[0] * e.grid_hw[1]
-        status = "OK" if ok else "GRID-MISMATCH"
-        print(f"{name:20s} tokens {tuple(z.shape)} grid {e.grid_hw} {status}")
+        match = z.shape[0] == e.grid_hw[0] * e.grid_hw[1]
+        print(f"{name:24s} tokens {tuple(z.shape)} grid {e.grid_hw} "
+              f"{'OK' if match else 'GRID-MISMATCH'}")
+        ok += 1 if match else 0
+        bad += 0 if match else 1
     except Exception as ex:  # noqa: BLE001
-        print(f"{name:20s} FAIL: {type(ex).__name__}: {str(ex)[:90]}")
+        print(f"{name:24s} FAIL: {type(ex).__name__}: {str(ex)[:80]}")
+        bad += 1
+
+print(f"\n{ok} ok, {bad} problematic")

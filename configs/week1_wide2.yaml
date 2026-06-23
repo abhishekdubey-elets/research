@@ -1,0 +1,67 @@
+# Powered panel v2: ~19 encoders for statistical power (the n=11 CIs were wide).
+# Adds DINOv2-S+reg, DINOv3-qkvb, EVA02-S, SAM, BEiT-in1k, raw CLIP, supervised
+# in1k (B + S). Same expected dense gradient; tags verified via timm.list_pretrained.
+seed: 0
+device: null
+
+data:
+  image_dir: data/ADEChallengeData2016/images/validation
+  num_images: 150
+  img_size: 224
+
+lpm:
+  window: 1
+  max_patches: 20000
+  ridge_alpha: 0.01
+  split: 0.5
+  run_infonce: false
+  nce_steps: 600
+  nce_batch: 256
+
+seg_probe:
+  ade20k_root: data/ADEChallengeData2016
+  img_size: 224
+  eval_size: 112
+  num_train: 600
+  num_val: 200
+  epochs: 30
+  lr: 0.003
+  batch: 16
+  feat_cache: results/feat_cache
+
+panel:
+  exclude: [random_vit]
+  encoders:
+    - {kind: random, name: random_vit, dim: 384, patch: 16}
+    # --- strong dense (self-distillation / promptable seg) ---
+    - {kind: hub,  name: dinov2_vits14}
+    - {kind: hub,  name: dinov2_vitb14}
+    - {kind: timm, name: dinov2_reg_vitb14, arch: "vit_base_patch14_reg4_dinov2.lvd142m",  patch: 14}
+    - {kind: timm, name: dinov2_reg_vits14, arch: "vit_small_patch14_reg4_dinov2.lvd142m", patch: 14}
+    - {kind: timm, name: dinov3_vitb16,     arch: "vit_base_patch16_dinov3.lvd1689m",      patch: 16}
+    - {kind: timm, name: dinov3_qkvb_vitb16,arch: "vit_base_patch16_dinov3_qkvb.lvd1689m", patch: 16}
+    - {kind: timm, name: dino_vits16,       arch: "vit_small_patch16_224.dino",            patch: 16}
+    - {kind: timm, name: dino_vitb16,       arch: "vit_base_patch16_224.dino",             patch: 16}
+    # (SAM ViT removed: 1024px arch won't rescale to 224)
+    # --- medium dense (masked image modeling) ---
+    - {kind: timm, name: mae_vitb16,        arch: "vit_base_patch16_224.mae",              patch: 16}
+    - {kind: timm, name: beit_vitb16,       arch: "beit_base_patch16_224.in22k_ft_in22k",  patch: 16}
+    - {kind: timm, name: beit_in1k_vitb16,  arch: "beit_base_patch16_224.in22k_ft_in22k_in1k", patch: 16}
+    - {kind: timm, name: eva02_vitb14,      arch: "eva02_base_patch14_224.mim_in22k",      patch: 14}
+    - {kind: timm, name: eva02_vits14,      arch: "eva02_small_patch14_224.mim_in22k",     patch: 14}
+    # --- weak dense (classification / CLIP) ---
+    - {kind: timm, name: sup_vitb16,        arch: "vit_base_patch16_224.augreg2_in21k_ft_in1k", patch: 16}
+    - {kind: timm, name: sup_in1k_vitb16,   arch: "vit_base_patch16_224.augreg_in1k",           patch: 16}
+    - {kind: timm, name: sup_vits16,        arch: "vit_small_patch16_224.augreg_in21k_ft_in1k", patch: 16}
+    - {kind: timm, name: clip_vitb16,       arch: "vit_base_patch16_clip_224.laion2b_ft_in1k",  patch: 16}
+    - {kind: timm, name: clip_openai_vitb16,arch: "vit_base_patch16_clip_224.openai",           patch: 16}
+
+analysis:
+  lpm_metric: lpm_ridge
+  n_boot: 2000
+  miou: {}
+
+output:
+  lpm_csv: results/lpm_wide2.csv
+  miou_csv: results/miou_wide2.csv
+  h1_txt: results/h1_wide2.txt
