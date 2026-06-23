@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import glob
 import os
 from typing import List, Tuple
@@ -196,29 +197,40 @@ def run(config: dict) -> List[dict]:
     val_masks = [m for _, m in val]
     cache_dir = sp.get("feat_cache", "results/feat_cache")
 
-    rows = []
-    for spec in config["panel"]["encoders"]:
-        try:
-            enc = build_encoder(spec, img_size=size)
-        except Exception as e:  # noqa: BLE001
-            print(f"[seg] SKIP {spec.get('name')}: {e}")
-            continue
-        trf = _cached_feats(enc, train_imgs, "train", size, device, cache_dir)
-        vaf = _cached_feats(enc, val_imgs, "val", size, device, cache_dir)
-        miou = _train_eval(trf, train_masks, vaf, val_masks, msize,
-                           sp["epochs"], sp["lr"], sp["batch"], device, seed)
-        print(f"[seg] {enc.name}: mIoU={miou:.2f}")
-        rows.append({"encoder": enc.name, "miou": round(miou, 2)})
-
     out = config["output"].get("miou_csv", "results/miou.csv")
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-    if rows:
-        with open(out, "w", newline="") as f:
+
+    # Resume-safe + crash-safe: results are written incrementally, so a native
+    # crash (OOM etc.) on one encoder never loses completed work and the last
+    # CSV row pinpoints the encoder before the crasher. Re-running skips encoders
+    # already in the CSV.
+    done = {}
+    if os.path.exists(out):
+        with open(out) as f:
+            done = {r["encoder"]: r["miou"] for r in csv.DictReader(f)}
+        print(f"[seg] resuming; {len(done)} encoders already done")
+
+    rows = [{"encoder": k, "miou": v} for k, v in done.items()]
+    for spec in config["panel"]["encoders"]:
+        name = spec.get("name")
+        if name in done:
+            print(f"[seg] skip (done): {name}"); continue
+        try:
+            enc = build_encoder(spec, img_size=size)
+            trf = _cached_feats(enc, train_imgs, "train", size, device, cache_dir)
+            vaf = _cached_feats(enc, val_imgs, "val", size, device, cache_dir)
+            miou = _train_eval(trf, train_masks, vaf, val_masks, msize,
+                               sp["epochs"], sp["lr"], sp["batch"], device, seed)
+        except Exception as e:  # noqa: BLE001
+            print(f"[seg] SKIP {name}: {e}"); continue
+        print(f"[seg] {name}: mIoU={miou:.2f}", flush=True)
+        rows.append({"encoder": name, "miou": round(miou, 2)})
+        with open(out, "w", newline="") as f:                 # rewrite after each
             w = csv.DictWriter(f, fieldnames=["encoder", "miou"])
             w.writeheader(); w.writerows(rows)
-        print(f"[seg] wrote {out}\nPaste into configs analysis.miou:")
-        for r in rows:
-            print(f"    {r['encoder']}: {r['miou']}")
+        del enc, trf, vaf                                     # free per-encoder memory
+        gc.collect()
+    print(f"[seg] wrote {out} ({len(rows)} encoders)")
     return rows
 
 
